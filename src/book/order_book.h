@@ -1219,8 +1219,8 @@ OrderBook<OrderPtr>::perform_callback(TypedCallback& cb)
       break;
     case TypedCallback::cb_order_replace:
       on_replace(cb.order, 
-        cb.order->order_qty(), 
-        cb.order->order_qty() + cb.delta,
+        cb.quantity, 
+        cb.quantity + cb.delta,
         cb.price);
       if(order_listener_)
       {
