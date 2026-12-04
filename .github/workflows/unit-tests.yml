@@ -1,0 +1,110 @@
+name: Unit tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-gcc
+            os: ubuntu-latest
+            cxx: g++
+            sanitize: ""
+          - name: ubuntu-clang
+            os: ubuntu-latest
+            cxx: clang++
+            sanitize: ""
+          - name: ubuntu-gcc-asan-ubsan
+            os: ubuntu-latest
+            cxx: g++
+            sanitize: "-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g"
+          - name: macos-clang
+            os: macos-latest
+            cxx: clang++
+            sanitize: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MPC
+        run: git clone --depth 1 https://github.com/DOCGroup/MPC.git "$RUNNER_TEMP/MPC"
+
+      - name: Install Boost (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libboost-test-dev
+
+      - name: Install Boost (macOS)
+        if: runner.os == 'macOS'
+        run: brew install boost
+
+      - name: Generate makefiles with MPC
+        env:
+          MPC_ROOT: ${{ runner.temp }}/MPC
+        run: |
+          export LIQUIBOOK_ROOT="$GITHUB_WORKSPACE"
+          export QUICKFAST_ROOT="$LIQUIBOOK_ROOT/noQuickFAST"
+          perl "$MPC_ROOT/mwc.pl" -type make -include mpc -include "$QUICKFAST_ROOT" \
+            -feature_file liquibook.features -value_template "boost=1 QuickFAST=0 example_pubsub=0" \
+            liquibook.mwc
+
+      - name: Build library and unit tests
+        run: |
+          make -C src CXX=${{ matrix.cxx }} CCFLAGS="${{ matrix.sanitize }}" -j4
+          make -C test/unit CXX=${{ matrix.cxx }} CCFLAGS="${{ matrix.sanitize }}" -j4
+
+      - name: Run unit tests (compare against known-failures list)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: python3 scripts/ci/check_unit_tests.py bin/test/liquibook_unit_test
+
+  windows:
+    name: windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MPC
+        shell: bash
+        run: git clone --depth 1 https://github.com/DOCGroup/MPC.git "$RUNNER_TEMP/MPC"
+
+      - name: Install Boost.Test (vcpkg)
+        shell: bash
+        run: |
+          vcpkg install boost-test:x64-windows
+          echo "BOOST_ROOT=$VCPKG_INSTALLATION_ROOT/installed/x64-windows" >> "$GITHUB_ENV"
+
+      - name: Generate Visual Studio projects with MPC
+        shell: bash
+        env:
+          MPC_ROOT: ${{ runner.temp }}/MPC
+        run: |
+          export LIQUIBOOK_ROOT="$GITHUB_WORKSPACE"
+          export QUICKFAST_ROOT="$LIQUIBOOK_ROOT/noQuickFAST"
+          perl "$MPC_ROOT/mwc.pl" -type vc14 -include mpc -include "$QUICKFAST_ROOT" \
+            -feature_file liquibook.features -value_template "boost=1 QuickFAST=0 example_pubsub=0" \
+            liquibook.mwc
+
+      - name: Build library and unit tests
+        shell: bash
+        run: |
+          msbuild src/simple/liquibook_simple.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+          msbuild test/unit/liquibook_unit_test.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+
+      - name: Run unit tests (compare against known-failures list)
+        shell: bash
+        run: |
+          exe=$(find . -iname 'liquibook_unit_test.exe' | head -1)
+          echo "running $exe"
+          export PATH="$BOOST_ROOT/bin:$PATH"
+          python scripts/ci/check_unit_tests.py "$exe"
