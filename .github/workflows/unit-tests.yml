@@ -128,10 +128,17 @@ jobs:
           msbuild test\unit\liquibook_unit_test.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:ForceImportBeforeCppTargets=%GITHUB_WORKSPACE%\scripts\ci\boost.props /p:BOOST_TEST_LIB=%BOOST_TEST_LIB% /m
 
       - name: Run unit tests (compare against known-failures list)
-        shell: bash
+        shell: cmd
         run: |
-          exe=$(find . -iname 'liquibook_unit_test.exe' | head -1)
-          if [ -z "$exe" ]; then echo "liquibook_unit_test.exe not found"; find . -iname '*.exe' | head; exit 1; fi
-          echo "running $exe"
-          export PATH="$BOOST_ROOT/bin:$PATH"
-          python scripts/ci/check_unit_tests.py "$exe"
+          if not exist bin\test\liquibook_unit_test.exe (
+            echo liquibook_unit_test.exe not found
+            dir /s /b *.exe
+            exit /b 1
+          )
+          rem Git bash PATH entries are not always visible to a Windows Python
+          rem child process; use a native PATH and place Boost DLLs next to the exe
+          rem (the loader always searches the application directory).
+          set PATH=%BOOST_ROOT%\bin;%PATH%
+          if exist "%BOOST_ROOT%\bin\*.dll" copy /Y "%BOOST_ROOT%\bin\*.dll" bin\test\
+          echo running bin\test\liquibook_unit_test.exe
+          python scripts\ci\check_unit_tests.py bin\test\liquibook_unit_test.exe
