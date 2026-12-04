@@ -45,7 +45,10 @@ jobs:
 
       - name: Install Boost (macOS)
         if: runner.os == 'macOS'
-        run: brew install boost
+        run: |
+          brew install boost
+          # Homebrew's Boost is not on the default clang include path.
+          echo "BOOST_ROOT=$(brew --prefix boost)" >> "$GITHUB_ENV"
 
       - name: Generate makefiles with MPC
         env:
@@ -100,11 +103,17 @@ jobs:
             -feature_file liquibook.features -value_template "boost=1 QuickFAST=0 example_pubsub=0" \
             liquibook.mwc
 
+      - name: Verify Boost headers
+        shell: bash
+        run: |
+          echo "BOOST_ROOT=$BOOST_ROOT"
+          ls -d "$BOOST_ROOT/include/boost/test" || { echo "Boost.Test headers not found under BOOST_ROOT"; ls -la "$BOOST_ROOT" || true; exit 1; }
+
       - name: Build library and unit tests
         shell: cmd
         run: |
-          msbuild src\simple\liquibook_simple.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
-          msbuild test\unit\liquibook_unit_test.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+          msbuild src\simple\liquibook_simple.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:ForceImportBeforeCppTargets=%GITHUB_WORKSPACE%\scripts\ci\boost.props /m
+          msbuild test\unit\liquibook_unit_test.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:ForceImportBeforeCppTargets=%GITHUB_WORKSPACE%\scripts\ci\boost.props /m
 
       - name: Run unit tests (compare against known-failures list)
         shell: bash
