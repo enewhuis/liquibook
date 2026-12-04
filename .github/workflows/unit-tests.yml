@@ -1,0 +1,144 @@
+name: Unit tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-gcc
+            os: ubuntu-latest
+            cxx: g++
+            sanitize: ""
+          - name: ubuntu-clang
+            os: ubuntu-latest
+            cxx: clang++
+            sanitize: ""
+          - name: ubuntu-gcc-asan-ubsan
+            os: ubuntu-latest
+            cxx: g++
+            sanitize: "-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g"
+          - name: macos-clang
+            os: macos-latest
+            cxx: clang++
+            sanitize: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MPC
+        run: git clone --depth 1 https://github.com/DOCGroup/MPC.git "$RUNNER_TEMP/MPC"
+
+      - name: Install Boost (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libboost-test-dev
+
+      - name: Install Boost (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install boost
+          # Homebrew's Boost is not on the default clang include path.
+          echo "BOOST_ROOT=$(brew --prefix boost)" >> "$GITHUB_ENV"
+
+      - name: Generate makefiles with MPC
+        env:
+          MPC_ROOT: ${{ runner.temp }}/MPC
+        run: |
+          export LIQUIBOOK_ROOT="$GITHUB_WORKSPACE"
+          export QUICKFAST_ROOT="$LIQUIBOOK_ROOT/noQuickFAST"
+          perl "$MPC_ROOT/mwc.pl" -type make -include mpc -include "$QUICKFAST_ROOT" \
+            -feature_file liquibook.features -value_template "boost=1 QuickFAST=0 example_pubsub=0" \
+            liquibook.mwc
+
+      - name: Build library and unit tests
+        run: |
+          make -C src CXX=${{ matrix.cxx }} CCFLAGS="${{ matrix.sanitize }}" -j4
+          make -C test/unit CXX=${{ matrix.cxx }} CCFLAGS="${{ matrix.sanitize }}" -j4
+
+      - name: Run unit tests (compare against known-failures list)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: python3 scripts/ci/check_unit_tests.py bin/test/liquibook_unit_test
+
+  windows:
+    name: windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install MPC
+        shell: bash
+        run: git clone --depth 1 https://github.com/DOCGroup/MPC.git "$RUNNER_TEMP/MPC"
+
+      - name: Install Boost.Test (vcpkg)
+        shell: bash
+        run: |
+          vcpkg install boost-test:x64-windows
+          echo "BOOST_ROOT=$VCPKG_INSTALLATION_ROOT/installed/x64-windows" >> "$GITHUB_ENV"
+          # Empty version so MPC's $(BOOST_ROOT)/include/$(BOOST_VERSION) is vcpkg's include dir.
+          echo "BOOST_VERSION=" >> "$GITHUB_ENV"
+
+      - name: Generate Visual Studio projects with MPC
+        shell: bash
+        env:
+          MPC_ROOT: ${{ runner.temp }}/MPC
+        run: |
+          export LIQUIBOOK_ROOT="$GITHUB_WORKSPACE"
+          export QUICKFAST_ROOT="$LIQUIBOOK_ROOT/noQuickFAST"
+          perl "$MPC_ROOT/mwc.pl" -type vc14 -include mpc -include "$QUICKFAST_ROOT" \
+            -feature_file liquibook.features -value_template "boost=1 QuickFAST=0 example_pubsub=0" \
+            liquibook.mwc
+
+      - name: Verify Boost headers and locate Boost.Test library
+        shell: bash
+        run: |
+          echo "BOOST_ROOT=$BOOST_ROOT"
+          ls -d "$BOOST_ROOT/include/boost/test" || { echo "Boost.Test headers not found under BOOST_ROOT"; ls -la "$BOOST_ROOT" || true; exit 1; }
+          # vcpkg disables Boost auto-link (BOOST_ALL_NO_LIB), so name the Release import lib.
+          echo "Boost.Test libraries:"
+          ls -1 "$BOOST_ROOT/lib"/boost_unit_test_framework* 2>/dev/null || ls -1 "$BOOST_ROOT/lib" | head
+          lib=$(find "$BOOST_ROOT/lib" -maxdepth 1 -iname 'boost_unit_test_framework*.lib' ! -iname '*-gd-*' | sort | head -1)
+          if [ -z "$lib" ]; then
+            echo "No Release Boost.Test library found under $BOOST_ROOT/lib"
+            ls -la "$BOOST_ROOT/lib" || true
+            exit 1
+          fi
+          lib=$(basename "$lib")
+          echo "BOOST_TEST_LIB=$lib"
+          echo "BOOST_TEST_LIB=$lib" >> "$GITHUB_ENV"
+
+      - name: Build library and unit tests
+        shell: cmd
+        run: |
+          msbuild src\simple\liquibook_simple.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:ForceImportBeforeCppTargets=%GITHUB_WORKSPACE%\scripts\ci\boost.props /m
+          msbuild test\unit\liquibook_unit_test.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:ForceImportBeforeCppTargets=%GITHUB_WORKSPACE%\scripts\ci\boost.props /p:BOOST_TEST_LIB=%BOOST_TEST_LIB% /m
+
+      - name: Run unit tests (compare against known-failures list)
+        shell: cmd
+        run: |
+          if not exist bin\test\liquibook_unit_test.exe (
+            echo liquibook_unit_test.exe not found
+            dir /s /b *.exe
+            exit /b 1
+          )
+          rem Git bash PATH entries are not always visible to a Windows Python
+          rem child process; use a native PATH and place Boost DLLs next to the exe
+          rem (the loader always searches the application directory).
+          set PATH=%BOOST_ROOT%\bin;%PATH%
+          if exist "%BOOST_ROOT%\bin\*.dll" copy /Y "%BOOST_ROOT%\bin\*.dll" bin\test\
+          echo running bin\test\liquibook_unit_test.exe
+          python scripts\ci\check_unit_tests.py bin\test\liquibook_unit_test.exe
