@@ -74,6 +74,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Install MPC
         shell: bash
         run: git clone --depth 1 https://github.com/DOCGroup/MPC.git "$RUNNER_TEMP/MPC"
@@ -83,6 +86,8 @@ jobs:
         run: |
           vcpkg install boost-test:x64-windows
           echo "BOOST_ROOT=$VCPKG_INSTALLATION_ROOT/installed/x64-windows" >> "$GITHUB_ENV"
+          # Empty version so MPC's $(BOOST_ROOT)/include/$(BOOST_VERSION) is vcpkg's include dir.
+          echo "BOOST_VERSION=" >> "$GITHUB_ENV"
 
       - name: Generate Visual Studio projects with MPC
         shell: bash
@@ -96,15 +101,16 @@ jobs:
             liquibook.mwc
 
       - name: Build library and unit tests
-        shell: bash
+        shell: cmd
         run: |
-          msbuild src/simple/liquibook_simple.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
-          msbuild test/unit/liquibook_unit_test.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+          msbuild src\simple\liquibook_simple.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+          msbuild test\unit\liquibook_unit_test.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
 
       - name: Run unit tests (compare against known-failures list)
         shell: bash
         run: |
           exe=$(find . -iname 'liquibook_unit_test.exe' | head -1)
+          if [ -z "$exe" ]; then echo "liquibook_unit_test.exe not found"; find . -iname '*.exe' | head; exit 1; fi
           echo "running $exe"
           export PATH="$BOOST_ROOT/bin:$PATH"
           python scripts/ci/check_unit_tests.py "$exe"

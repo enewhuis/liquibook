@@ -42,7 +42,7 @@ def main():
     if os.path.exists(junit):
         os.remove(junit)
     proc = subprocess.run(
-        [binary, "--logger=JUNIT,all," + junit, "--report_level=no"],
+        [binary, "--logger=HRF,error,stdout:JUNIT,all," + junit, "--report_level=no"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     output = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout)
     print(output)
