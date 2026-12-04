@@ -2,13 +2,16 @@
 <Project>
   <!-- Imported by the Windows CI job so Boost headers and libs from vcpkg are
        on the compiler and linker path, even if MPC left $(BOOST_ROOT) unset
-       or unexpanded in the generated vcxproj. -->
+       or unexpanded in the generated vcxproj. vcpkg defines BOOST_ALL_NO_LIB,
+       so auto-link does not pull in Boost.Test; BOOST_TEST_LIB is the Release
+       import library discovered by the workflow (filename only). -->
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(BOOST_ROOT)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <AdditionalLibraryDirectories>$(BOOST_ROOT)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(BOOST_TEST_LIB);%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
 </Project>
