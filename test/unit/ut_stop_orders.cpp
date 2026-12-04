@@ -147,4 +147,65 @@ BOOST_AUTO_TEST_CASE(TestStopOrdersCancelBeforeTrigger)
   BOOST_CHECK(cancel_and_verify(book, &ask, simple::os_cancelled));
 }
 
+
+BOOST_AUTO_TEST_CASE(TestBuyStopsTriggerWhenMarketReachesOnlySome)
+{
+  SimpleOrderBook book;
+  book.set_market_price(prc55);
+
+  // Three buy stops above the market
+  SimpleOrder buyStop1(sideBuy, prcMkt, q100, prc56);
+  SimpleOrder buyStop2(sideBuy, prcMkt, q100, prc57);
+  SimpleOrder buyStop3(sideBuy, prcMkt, q100, 58);
+
+  book.add(&buyStop1);
+  book.add(&buyStop2);
+  book.add(&buyStop3);
+  BOOST_CHECK_EQUAL(3U, book.stopBids().size());
+  BOOST_CHECK_EQUAL(0U, book.bids().size());
+
+  // The market rises to 57, reaching only the first two stops
+  book.set_market_price(prc57);
+
+  // The reached stops leave the stop map; the 58 stop remains
+  BOOST_CHECK_EQUAL(1U, book.stopBids().size());
+  BOOST_CHECK_EQUAL(Price(58), book.stopBids().begin()->first.price());
+
+  // The triggered stops are submitted once the next order arrives
+  SimpleOrder buyRegular(sideBuy, prc53, q100);
+  book.add(&buyRegular);
+  BOOST_CHECK_EQUAL(3U, book.bids().size()); // two market bids + one limit
+  BOOST_CHECK_EQUAL(1U, book.stopBids().size()); // the 58 stop still rests
+}
+
+BOOST_AUTO_TEST_CASE(TestSellStopsTriggerWhenMarketReachesOnlySome)
+{
+  SimpleOrderBook book;
+  book.set_market_price(prc55);
+
+  // Three sell stops below the market
+  SimpleOrder sellStop1(sideSell, prcMkt, q100, prc54);
+  SimpleOrder sellStop2(sideSell, prcMkt, q100, prc53);
+  SimpleOrder sellStop3(sideSell, prcMkt, q100, 52);
+
+  book.add(&sellStop1);
+  book.add(&sellStop2);
+  book.add(&sellStop3);
+  BOOST_CHECK_EQUAL(3U, book.stopAsks().size());
+  BOOST_CHECK_EQUAL(0U, book.asks().size());
+
+  // The market falls to 53, reaching only the first two stops
+  book.set_market_price(prc53);
+
+  // The reached stops leave the stop map; the 52 stop remains
+  BOOST_CHECK_EQUAL(1U, book.stopAsks().size());
+  BOOST_CHECK_EQUAL(Price(52), book.stopAsks().begin()->first.price());
+
+  // The triggered stops are submitted once the next order arrives
+  SimpleOrder sellRegular(sideSell, prc57, q100);
+  book.add(&sellRegular);
+  BOOST_CHECK_EQUAL(3U, book.asks().size()); // two market asks + one limit
+  BOOST_CHECK_EQUAL(1U, book.stopAsks().size()); // the 52 stop still rests
+}
+
 } // namespace
