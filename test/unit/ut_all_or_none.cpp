@@ -684,33 +684,40 @@ BOOST_AUTO_TEST_CASE(TestOneBidTwoAonAsk)
 {
     SimpleOrderBook order_book;
 
-    SimpleOrder bid1(buySide,prc1,qty3); // noConditions
-    SimpleOrder ask1(sellSide,prc1,qty1); // AON 
-    SimpleOrder ask2(sellSide,prc1,qty2); // AON
+    SimpleOrder bid1(buySide,prc1,qty2); // No Conditions
+    SimpleOrder ask1(sellSide,prc1,qty3); // AON, larger than the bid
+    SimpleOrder ask2(sellSide,prc1,qty2); // AON, fills the bid completely
 
     // Prime the order book: No Matches
-    BOOST_CHECK(add_and_verify(order_book,&bid1,expectNoMatch,expectNoComplete,AON));
+    BOOST_CHECK(add_and_verify(order_book,&bid1,expectNoMatch,expectNoComplete,noConditions));
 
-    // Verify sizes
-    BOOST_CHECK_EQUAL(1u,order_book.bids().size());
-    BOOST_CHECK_EQUAL(0u,order_book.asks().size());
-
-    // Verify depth
-    DepthCheck<SimpleOrderBook> dc(order_book.depth());
-    BOOST_CHECK(dc.verify_bid(prc1,1,qty3));
-
-    // Add matching order
+    // Add an AON ask that can NOT fill completely against the bid: No Match
     {
-        SimpleFillCheck fc1(&bid1,qty3,qty3 * prc1);
-        SimpleFillCheck fc2(&ask1,qty1,qty1 * prc1);
-        SimpleFillCheck fc3(&ask2,qty2,qty2 * prc1);
-        BOOST_CHECK(add_and_verify(order_book,&ask1,expectNoMatch,expectNoComplete,noConditions));
-        BOOST_CHECK(add_and_verify(order_book,&ask2,expectMatch,expectComplete,noConditions));
+        SimpleFillCheck fc1(&bid1,0,0);
+        SimpleFillCheck fc2(&ask1,0,0);
+        BOOST_CHECK(add_and_verify(order_book,&ask1,expectNoMatch,expectNoComplete,AON));
     }
 
     // Verify sizes
+    BOOST_CHECK_EQUAL(1u,order_book.bids().size());
+    BOOST_CHECK_EQUAL(1u,order_book.asks().size());
+
+    // Verify depth
+    DepthCheck<SimpleOrderBook> dc(order_book.depth());
+    BOOST_CHECK(dc.verify_bid(prc1,1,qty2));
+    BOOST_CHECK(dc.verify_ask(prc1,1,qty3));
+
+    // Add an AON ask that exactly fills the bid: Complete Match
+    {
+        SimpleFillCheck fc1(&bid1,qty2,qty2 * prc1);
+        SimpleFillCheck fc2(&ask1,0,0);
+        SimpleFillCheck fc3(&ask2,qty2,qty2 * prc1);
+        BOOST_CHECK(add_and_verify(order_book,&ask2,expectMatch,expectComplete,AON));
+    }
+
+    // Verify sizes: the oversized AON ask remains on the book
     BOOST_CHECK_EQUAL(0,order_book.bids().size());
-    BOOST_CHECK_EQUAL(0,order_book.asks().size());
+    BOOST_CHECK_EQUAL(1u,order_book.asks().size());
 }
 
 BOOST_AUTO_TEST_CASE(TestTwoAonBidTwoAonAsk)
