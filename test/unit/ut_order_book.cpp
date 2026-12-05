@@ -2354,6 +2354,102 @@ BOOST_AUTO_TEST_CASE(TestReplaceAskPriceChangeErase)
   BOOST_CHECK(dc.verify_ask(1256, 1, 330));
 }
 
+BOOST_AUTO_TEST_CASE(TestReplacePartiallyFilledBidPriceChange)
+{
+  SimpleOrderBook order_book;
+  ChangedChecker cc(order_book.depth());
+  SimpleOrder bid0(true, 1250, 300);
+  SimpleOrder bid1(true, 1250, 50);
+
+  // No match
+  BOOST_CHECK(add_and_verify(order_book, &bid0, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid1, false));
+
+  // Verify depth
+  DepthCheck<SimpleOrderBook> dc(order_book.depth());
+  BOOST_CHECK(dc.verify_bid(1250, 2, 350));
+  BOOST_CHECK(dc.verify_ask(0, 0, 0));
+
+  // Verify changed stamps
+  BOOST_CHECK(cc.verify_bid_changed(true, false, false, false, false));
+  BOOST_CHECK(cc.verify_ask_changed(false, false, false, false, false));
+  cc.reset();
+
+  // Partially fill the first bid for 100
+  SimpleOrder ask0(false, 1250, 100);
+  {
+    SimpleFillCheck fc0(&bid0, 100, 100 * 1250);
+    SimpleFillCheck fc1(&ask0, 100, 100 * 1250);
+    BOOST_CHECK(add_and_verify(order_book, &ask0, true, true));
+  }
+
+  // Verify order
+  BOOST_CHECK_EQUAL(300, bid0.order_qty());
+  BOOST_CHECK_EQUAL(200, bid0.open_qty());
+
+  // Verify depth
+  dc.reset();
+  BOOST_CHECK(dc.verify_bid(1250, 2, 250));
+  BOOST_CHECK(dc.verify_ask(0, 0, 0));
+
+  // Verify changed stamps
+  BOOST_CHECK(cc.verify_bid_changed(true, false, false, false, false));
+  cc.reset();
+
+  // Replace the partially filled bid at a new price
+  BOOST_CHECK(replace_and_verify(order_book, &bid0, SIZE_UNCHANGED, 1249));
+
+  // Verify price change in book
+  SimpleOrderBook::Bids::const_iterator bid = order_book.bids().begin();
+  BOOST_CHECK_EQUAL(1250, bid->first);
+  BOOST_CHECK_EQUAL(&bid1, bid->second.ptr());
+  BOOST_CHECK_EQUAL(1249, (++bid)->first);
+  BOOST_CHECK_EQUAL(&bid0, bid->second.ptr());
+  BOOST_CHECK(order_book.bids().end() == ++bid);
+
+  // Verify order
+  BOOST_CHECK_EQUAL(1249, bid0.price());
+  BOOST_CHECK_EQUAL(300, bid0.order_qty());
+  BOOST_CHECK_EQUAL(200, bid0.open_qty());
+
+  // Verify depth: the open quantity (200) moved to the new level,
+  // not the original order quantity (300)
+  dc.reset();
+  BOOST_CHECK(dc.verify_bid(1250, 1,  50));
+  BOOST_CHECK(dc.verify_bid(1249, 1, 200));
+  BOOST_CHECK(dc.verify_bid(   0, 0,   0));
+  BOOST_CHECK(dc.verify_ask(0, 0, 0));
+
+  // Verify changed stamps
+  BOOST_CHECK(cc.verify_bid_changed(true, true, false, false, false));
+  BOOST_CHECK(cc.verify_ask_changed(false, false, false, false, false));
+  cc.reset();
+
+  // A later cancel of the replaced order works cleanly
+  BOOST_CHECK(cancel_and_verify(order_book, &bid0, simple::os_cancelled));
+
+  // Verify depth
+  dc.reset();
+  BOOST_CHECK(dc.verify_bid(1250, 1,  50));
+  BOOST_CHECK(dc.verify_bid(   0, 0,   0));
+  BOOST_CHECK(dc.verify_ask(0, 0, 0));
+
+  // Verify changed stamps
+  BOOST_CHECK(cc.verify_bid_changed(false, true, false, false, false));
+  cc.reset();
+
+  // Cancel the remaining bid
+  BOOST_CHECK(cancel_and_verify(order_book, &bid1, simple::os_cancelled));
+
+  // Verify depth is empty
+  dc.reset();
+  BOOST_CHECK(dc.verify_bid(0, 0, 0));
+  BOOST_CHECK(dc.verify_ask(0, 0, 0));
+
+  // Verify changed stamps
+  BOOST_CHECK(cc.verify_bid_changed(true, false, false, false, false));
+}
+
 // A potential problem
 // When restroing a level into the depth, the orders (and thus the restored
 // level already reflect the post-fill quantity, but the fill callback has 
