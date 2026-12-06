@@ -51,6 +51,12 @@ SimpleOrderBook<SIZE>::perform_callback(SimpleCallback& cb)
     case SimpleCallback::cb_order_cancel:
       cb.order->cancel();
       break;
+    case SimpleCallback::cb_order_accept_stop:
+      cb.order->accept();
+      break;
+    case SimpleCallback::cb_order_cancel_stop:
+      cb.order->cancel();
+      break;
     case SimpleCallback::cb_order_replace:
       // Modify the order itself
       cb.order->replace(cb.delta, cb.price);

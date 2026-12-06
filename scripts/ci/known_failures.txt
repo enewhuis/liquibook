@@ -5,14 +5,7 @@
 #   (qty * price), but commit c4bcf9c "remove cost computations, pass
 #   fixed-point price instead" deliberately changed the callback to pass the
 #   fixed-point price. The test is outdated.
-# The three ut_stop_orders.cpp cases: the "experimental STOP support" commit
-#   2427613 introduced cb_order_accept_stop / cb_order_cancel_stop callbacks,
-#   which SimpleOrderBook::perform_callback does not handle, so a resting stop
-#   order's SimpleOrder state stays os_new instead of os_accepted/os_cancelled.
 #
 # Remove an entry once the underlying problem is fixed. The CI check fails if a
 # listed test stops failing (so the list gets updated) or if any other test fails.
 TestTradeCallbacks 1
-TestStopOrdersOffMarketNoTrade 4
-TestStopMarketOrdersTradeWhenStopPriceReached 2
-TestStopOrdersCancelBeforeTrigger 6
