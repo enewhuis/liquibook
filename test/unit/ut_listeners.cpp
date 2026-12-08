@@ -393,7 +393,8 @@ BOOST_AUTO_TEST_CASE(TestTradeCallbacks)
   BOOST_CHECK_EQUAL(1, listener.quantities_.size());
   BOOST_CHECK_EQUAL(1, listener.costs_.size());
   BOOST_CHECK_EQUAL(100, listener.quantities_[0]);
-  BOOST_CHECK_EQUAL(100 * 3250, listener.costs_[0]);
+  // The trade callback passes the fixed-point price, not a cost
+  BOOST_CHECK_EQUAL(3250, listener.costs_[0]);
   listener.reset();
   // Add invalid order, should be rejected
   order_book.add(&order2);

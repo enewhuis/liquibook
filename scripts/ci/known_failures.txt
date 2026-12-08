@@ -1,11 +1,7 @@
 # Known failing unit tests on master (as of 2026-12-03).
 # Format: <test case name> <expected number of failed assertions>
 #
-# TestTradeCallbacks: the test expects the trade callback to receive a cost
-#   (qty * price), but commit c4bcf9c "remove cost computations, pass
-#   fixed-point price instead" deliberately changed the callback to pass the
-#   fixed-point price. The test is outdated.
-#
 # Remove an entry once the underlying problem is fixed. The CI check fails if a
 # listed test stops failing (so the list gets updated) or if any other test fails.
-TestTradeCallbacks 1
+#
+# (No known failures currently.)
