@@ -647,7 +647,9 @@ OrderBook<OrderPtr>::find_on_market(
   const ComparablePrice key(order->is_buy(), order->price());
   TrackerMap & sideMap = order->is_buy() ? bids_ : asks_;
 
-  for (result = sideMap.find(key); result != sideMap.end(); ++result) {
+  // lower_bound, not find: with equal keys find may return any of them, and
+  // this scan only moves forward.
+  for (result = sideMap.lower_bound(key); result != sideMap.end(); ++result) {
     // If this is the correct bid
     if (result->second.ptr() == order) 
     {
@@ -672,7 +674,9 @@ OrderBook<OrderPtr>::find_in_stop_orders(
   const ComparablePrice key(order->is_buy(), order->stop_price());
   TrackerMap & sideMap = order->is_buy() ? stopBids_ : stopAsks_;
 
-  for (result = sideMap.find(key); result != sideMap.end(); ++result) {
+  // lower_bound, not find: with equal keys find may return any of them, and
+  // this scan only moves forward.
+  for (result = sideMap.lower_bound(key); result != sideMap.end(); ++result) {
     // If this is the correct bid
     if (result->second.ptr() == order)
     {

@@ -129,6 +129,32 @@ BOOST_AUTO_TEST_CASE(TestStopMarketOrdersTradeWhenStopPriceReached)
   BOOST_CHECK_EQUAL(prc53, book.market_price());
 }
 
+BOOST_AUTO_TEST_CASE(TestStopOrdersCancelOldestOfSeveralAtSamePrice)
+{
+  SimpleOrderBook book;
+  book.set_market_price(prc55);
+
+  SimpleOrder bid0(sideBuy, prcMkt, q100, prc56);
+  SimpleOrder bid1(sideBuy, prcMkt, q100, prc56);
+  SimpleOrder bid2(sideBuy, prcMkt, q100, prc56);
+  SimpleOrder ask0(sideSell, prcMkt, q100, prc54);
+  SimpleOrder ask1(sideSell, prcMkt, q100, prc54);
+  SimpleOrder ask2(sideSell, prcMkt, q100, prc54);
+  BOOST_CHECK(add_and_verify(book, &bid0, expectNoMatch));
+  BOOST_CHECK(add_and_verify(book, &bid1, expectNoMatch));
+  BOOST_CHECK(add_and_verify(book, &bid2, expectNoMatch));
+  BOOST_CHECK(add_and_verify(book, &ask0, expectNoMatch));
+  BOOST_CHECK(add_and_verify(book, &ask1, expectNoMatch));
+  BOOST_CHECK(add_and_verify(book, &ask2, expectNoMatch));
+
+  // Cancel the oldest stop order on each side
+  BOOST_CHECK(cancel_and_verify(book, &bid0, simple::os_cancelled));
+  BOOST_CHECK(cancel_and_verify(book, &ask0, simple::os_cancelled));
+
+  BOOST_CHECK_EQUAL(2, book.stopBids().size());
+  BOOST_CHECK_EQUAL(2, book.stopAsks().size());
+}
+
 BOOST_AUTO_TEST_CASE(TestStopOrdersCancelBeforeTrigger)
 {
   SimpleOrderBook book;
