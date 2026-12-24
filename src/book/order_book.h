@@ -603,16 +603,18 @@ void
 OrderBook<OrderPtr>::check_stop_orders(bool side, Price price, TrackerMap & stops)
 {
   ComparablePrice until(side, price);
-  auto pos = stops.begin(); 
+  // Stops are sorted with the most aggressive price first, so the stops
+  // the market has not reached yet form a prefix of the map.  Skip that
+  // prefix and release every stop the market has reached.
+  auto pos = stops.begin();
+  while(pos != stops.end() && pos->first < until)
+  {
+    ++pos;
+  }
   while(pos != stops.end())
   {
-    auto here = pos++;
-    if(until > here->first)
-    {
-      break;
-    }
-    pendingOrders_.push_back(std::move(here->second));
-    stops.erase(here);
+    pendingOrders_.push_back(std::move(pos->second));
+    pos = stops.erase(pos);
   }
 }
 
