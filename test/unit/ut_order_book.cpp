@@ -2842,4 +2842,76 @@ BOOST_AUTO_TEST_CASE(TestReplaceAskMatch)
   BOOST_CHECK(cc.verify_ask_changed(true, true, true, false, false));
 }
 
+// Orders at one price share a multimap key, and std::multimap::find may return
+// any of them. Cancel and replace must still reach the oldest.
+BOOST_AUTO_TEST_CASE(TestCancelOldestOfSeveralAtSamePrice)
+{
+  SimpleOrderBook order_book;
+  SimpleOrder ask0(false, 1251, 100);
+  SimpleOrder ask1(false, 1251, 200);
+  SimpleOrder ask2(false, 1251, 300);
+  SimpleOrder bid0(true,  1250, 100);
+  SimpleOrder bid1(true,  1250, 200);
+  SimpleOrder bid2(true,  1250, 300);
+
+  // No match
+  BOOST_CHECK(add_and_verify(order_book, &ask0, false));
+  BOOST_CHECK(add_and_verify(order_book, &ask1, false));
+  BOOST_CHECK(add_and_verify(order_book, &ask2, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid0, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid1, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid2, false));
+
+  // Cancel the oldest order on each side
+  BOOST_CHECK(cancel_and_verify(order_book, &ask0, simple::os_cancelled));
+  BOOST_CHECK(cancel_and_verify(order_book, &bid0, simple::os_cancelled));
+
+  // Verify sizes
+  BOOST_CHECK_EQUAL(2, order_book.asks().size());
+  BOOST_CHECK_EQUAL(2, order_book.bids().size());
+
+  // Verify the next oldest is now first
+  BOOST_CHECK_EQUAL(&ask1, order_book.asks().begin()->second.ptr());
+  BOOST_CHECK_EQUAL(&bid1, order_book.bids().begin()->second.ptr());
+
+  // Verify depth
+  DepthCheck<SimpleOrderBook> dc(order_book.depth());
+  BOOST_CHECK(dc.verify_ask(1251, 2, 500));
+  BOOST_CHECK(dc.verify_bid(1250, 2, 500));
+}
+
+BOOST_AUTO_TEST_CASE(TestReplaceOldestOfSeveralAtSamePrice)
+{
+  SimpleOrderBook order_book;
+  SimpleOrder ask0(false, 1251, 100);
+  SimpleOrder ask1(false, 1251, 200);
+  SimpleOrder ask2(false, 1251, 300);
+  SimpleOrder bid0(true,  1250, 100);
+  SimpleOrder bid1(true,  1250, 200);
+  SimpleOrder bid2(true,  1250, 300);
+
+  // No match
+  BOOST_CHECK(add_and_verify(order_book, &ask0, false));
+  BOOST_CHECK(add_and_verify(order_book, &ask1, false));
+  BOOST_CHECK(add_and_verify(order_book, &ask2, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid0, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid1, false));
+  BOOST_CHECK(add_and_verify(order_book, &bid2, false));
+
+  // Move the oldest order on each side to a worse price
+  BOOST_CHECK(replace_and_verify(order_book, &ask0, SIZE_UNCHANGED, 1252));
+  BOOST_CHECK(replace_and_verify(order_book, &bid0, SIZE_UNCHANGED, 1249));
+
+  // Verify the next oldest is now first
+  BOOST_CHECK_EQUAL(&ask1, order_book.asks().begin()->second.ptr());
+  BOOST_CHECK_EQUAL(&bid1, order_book.bids().begin()->second.ptr());
+
+  // Verify depth
+  DepthCheck<SimpleOrderBook> dc(order_book.depth());
+  BOOST_CHECK(dc.verify_ask(1251, 2, 500));
+  BOOST_CHECK(dc.verify_ask(1252, 1, 100));
+  BOOST_CHECK(dc.verify_bid(1250, 2, 500));
+  BOOST_CHECK(dc.verify_bid(1249, 1, 100));
+}
+
 } // namespace
